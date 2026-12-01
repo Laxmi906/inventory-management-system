@@ -210,6 +210,13 @@ const updateItem = async (req, res) => {
     }
 };
 
+
+// Validation for adding an item note
+const addItemNoteSchema = z.object({
+    note: z.string().trim().min(1).max(2000),
+});
+
+
 // PATCH /api/items/:id/archive
 const archiveItem = async (req, res) => {
     try {
@@ -264,11 +271,61 @@ const restoreItem = async (req, res) => {
     }
 };
 
+
+// POST /api/items/:id/notes
+const addItemNote = async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+
+        if (!Number.isSafeInteger(id) || id <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid item ID",
+            });
+        }
+
+        const validation = addItemNoteSchema.safeParse(req.body);
+
+        if (!validation.success) {
+            return res.status(400).json({
+                success: false,
+                message: validation.error.issues[0].message,
+            });
+        }
+
+        // Managers can add notes to archived items.
+        // Staff can add notes only to active items.
+        const includeArchived = req.user.role === "MANAGER";
+
+        const historyEvent = await itemService.addItemNote(
+            id,
+            validation.data.note,
+            req.user.userId,
+            includeArchived
+        );
+
+        return res.status(201).json({
+            success: true,
+            message: "Note added successfully",
+            data: historyEvent,
+        });
+    } catch (error) {
+        return handleItemError(
+            res,
+            error,
+            "Unable to add item note"
+        );
+    }
+};
+
+
+
 module.exports = {
     createItem,
     getItems,
     getItemById,
     getItemHistory,
+    addItemNote,
     updateItem,
     archiveItem,
     restoreItem,

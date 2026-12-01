@@ -6,6 +6,7 @@ const {
     getItems,
     getItemById,
     getItemHistory,
+    addItemNote,
     updateItem,
     archiveItem,
     restoreItem,
@@ -23,6 +24,8 @@ router.use(authenticate);
 router.get("/", getItems);
 router.get("/:id/history", getItemHistory);
 router.get("/:id", getItemById);
+// Managers and staff can add notes to item history
+router.post("/:id/notes", addItemNote);
 
 // Only manager can create items
 router.post(

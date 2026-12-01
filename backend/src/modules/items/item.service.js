@@ -248,11 +248,51 @@ const restoreItem = async (id, userId) => {
     });
 };
 
+
+// Add a note to an item's history
+const addItemNote = async (id, note, userId, includeArchived = false) => {
+    return prisma.$transaction(async (tx) => {
+        const item = await tx.item.findUnique({
+            where: { id },
+            select: {
+                id: true,
+                isArchived: true,
+            },
+        });
+
+        if (!item || (item.isArchived && !includeArchived)) {
+            throw new Error("Item not found");
+        }
+
+        const historyEvent = await tx.itemHistoryEvent.create({
+            data: {
+                itemId: id,
+                eventType: "NOTE_ADDED",
+                note,
+                actorId: userId,
+            },
+            include: {
+                actor: {
+                    select: {
+                        id: true,
+                        name: true,
+                        email: true,
+                    },
+                },
+            },
+        });
+
+        return historyEvent;
+    });
+};
+
+
 module.exports = {
     createItem,
     getItems,
     getItemById,
     getItemHistory,
+    addItemNote,
     updateItem,
     archiveItem,
     restoreItem,
