@@ -5,6 +5,7 @@ const {
     createItem,
     getItems,
     getItemById,
+    getItemHistory,
     updateItem,
     archiveItem,
     restoreItem,
@@ -18,8 +19,9 @@ const router = express.Router();
 // All item routes require authentication
 router.use(authenticate);
 
-// Manager and staff can view items
+// Manager and staff can view items and item history
 router.get("/", getItems);
+router.get("/:id/history", getItemHistory);
 router.get("/:id", getItemById);
 
 // Only manager can create items

@@ -32,7 +32,13 @@ const handleItemError = (res, error, defaultMessage) => {
     ];
 
     if (clientErrors.includes(error.message)) {
-        return res.status(400).json({
+        const statusCode =
+            error.message === "Item not found" ||
+            error.message === "Category not found"
+                ? 404
+                : 400;
+
+        return res.status(statusCode).json({
             success: false,
             message: error.message,
         });
@@ -90,7 +96,6 @@ const getItems = async (req, res) => {
     try {
         const includeArchived = req.query.includeArchived === "true";
 
-        // Only managers can request archived items
         if (includeArchived && req.user.role !== "MANAGER") {
             return res.status(403).json({
                 success: false,
@@ -135,6 +140,39 @@ const getItemById = async (req, res) => {
     }
 };
 
+// GET /api/items/:id/history
+const getItemHistory = async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+
+        if (!Number.isSafeInteger(id) || id <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid item ID",
+            });
+        }
+
+        const includeArchived = req.user.role === "MANAGER";
+
+        const history = await itemService.getItemHistory(
+            id,
+            includeArchived
+        );
+
+        return res.status(200).json({
+            success: true,
+            count: history.length,
+            data: history,
+        });
+    } catch (error) {
+        return handleItemError(
+            res,
+            error,
+            "Unable to fetch item history"
+        );
+    }
+};
+
 // PUT /api/items/:id
 const updateItem = async (req, res) => {
     try {
@@ -158,7 +196,8 @@ const updateItem = async (req, res) => {
 
         const item = await itemService.updateItem(
             id,
-            validation.data
+            validation.data,
+            req.user.userId
         );
 
         return res.status(200).json({
@@ -183,7 +222,10 @@ const archiveItem = async (req, res) => {
             });
         }
 
-        const item = await itemService.archiveItem(id);
+        const item = await itemService.archiveItem(
+            id,
+            req.user.userId
+        );
 
         return res.status(200).json({
             success: true,
@@ -207,7 +249,10 @@ const restoreItem = async (req, res) => {
             });
         }
 
-        const item = await itemService.restoreItem(id);
+        const item = await itemService.restoreItem(
+            id,
+            req.user.userId
+        );
 
         return res.status(200).json({
             success: true,
@@ -223,6 +268,7 @@ module.exports = {
     createItem,
     getItems,
     getItemById,
+    getItemHistory,
     updateItem,
     archiveItem,
     restoreItem,

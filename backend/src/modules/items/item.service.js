@@ -1,39 +1,49 @@
 
 const prisma = require("../../config/database");
 
-// Create a new item
+// Create a new item and record its creation
 const createItem = async (itemData, userId) => {
-    // Check whether the category exists
-    const category = await prisma.category.findUnique({
-        where: { id: itemData.categoryId },
-    });
+    return prisma.$transaction(async (tx) => {
+        const category = await tx.category.findUnique({
+            where: { id: itemData.categoryId },
+        });
 
-    if (!category) {
-        throw new Error("Category not found");
-    }
+        if (!category) {
+            throw new Error("Category not found");
+        }
 
-    // Check for duplicate SKU
-    const existingItem = await prisma.item.findUnique({
-        where: { sku: itemData.sku },
-    });
+        const existingItem = await tx.item.findUnique({
+            where: { sku: itemData.sku },
+        });
 
-    if (existingItem) {
-        throw new Error("An item with this SKU already exists");
-    }
+        if (existingItem) {
+            throw new Error("An item with this SKU already exists");
+        }
 
-    return prisma.item.create({
-        data: {
-            sku: itemData.sku,
-            name: itemData.name,
-            description: itemData.description ?? null,
-            unitOfMeasure: itemData.unitOfMeasure,
-            reorderLevel: itemData.reorderLevel,
-            categoryId: itemData.categoryId,
-            createdById: userId,
-        },
-        include: {
-            category: true,
-        },
+        const item = await tx.item.create({
+            data: {
+                sku: itemData.sku,
+                name: itemData.name,
+                description: itemData.description ?? null,
+                unitOfMeasure: itemData.unitOfMeasure,
+                reorderLevel: itemData.reorderLevel,
+                categoryId: itemData.categoryId,
+                createdById: userId,
+            },
+            include: {
+                category: true,
+            },
+        });
+
+        await tx.itemHistoryEvent.create({
+            data: {
+                itemId: item.id,
+                eventType: "ITEM_CREATED",
+                actorId: userId,
+            },
+        });
+
+        return item;
     });
 };
 
@@ -66,80 +76,175 @@ const getItemById = async (id, includeArchived = false) => {
     return item;
 };
 
-// Update an item
-const updateItem = async (id, itemData) => {
-    const existingItem = await prisma.item.findUnique({
+// Get item history with actor details
+const getItemHistory = async (id, includeArchived = false) => {
+    const item = await prisma.item.findUnique({
         where: { id },
+        select: {
+            id: true,
+            isArchived: true,
+        },
     });
 
-    if (!existingItem) {
+    if (!item || (item.isArchived && !includeArchived)) {
         throw new Error("Item not found");
     }
 
-    if (existingItem.isArchived) {
-        throw new Error("Archived items cannot be updated");
-    }
+    return prisma.itemHistoryEvent.findMany({
+        where: {
+            itemId: id,
+        },
+        include: {
+            actor: {
+                select: {
+                    id: true,
+                    name: true,
+                    email: true,
+                },
+            },
+        },
+        orderBy: [
+            { createdAt: "desc" },
+            { id: "desc" },
+        ],
+    });
+};
 
-    // Check category only if it is being changed
-    if (itemData.categoryId !== undefined) {
-        const category = await prisma.category.findUnique({
-            where: { id: itemData.categoryId },
+// Update an item and record changed fields
+const updateItem = async (id, itemData, userId) => {
+    return prisma.$transaction(async (tx) => {
+        const existingItem = await tx.item.findUnique({
+            where: { id },
         });
 
-        if (!category) {
-            throw new Error("Category not found");
+        if (!existingItem) {
+            throw new Error("Item not found");
         }
-    }
 
-    return prisma.item.update({
-        where: { id },
-        data: itemData,
-        include: {
-            category: true,
-        },
+        if (existingItem.isArchived) {
+            throw new Error("Archived items cannot be updated");
+        }
+
+        if (itemData.categoryId !== undefined) {
+            const category = await tx.category.findUnique({
+                where: { id: itemData.categoryId },
+            });
+
+            if (!category) {
+                throw new Error("Category not found");
+            }
+        }
+
+        const fieldsToTrack = [
+            "name",
+            "categoryId",
+            "reorderLevel",
+        ];
+
+        const changes = [];
+
+        for (const field of fieldsToTrack) {
+            if (
+                itemData[field] !== undefined &&
+                String(itemData[field]) !== String(existingItem[field])
+            ) {
+                changes.push({
+                    fieldName: field,
+                    oldValue: String(existingItem[field]),
+                    newValue: String(itemData[field]),
+                });
+            }
+        }
+
+        const updatedItem = await tx.item.update({
+            where: { id },
+            data: itemData,
+            include: {
+                category: true,
+            },
+        });
+
+        if (changes.length > 0) {
+            await tx.itemHistoryEvent.createMany({
+                data: changes.map((change) => ({
+                    itemId: id,
+                    eventType: "FIELD_CHANGED",
+                    fieldName: change.fieldName,
+                    oldValue: change.oldValue,
+                    newValue: change.newValue,
+                    actorId: userId,
+                })),
+            });
+        }
+
+        return updatedItem;
     });
 };
 
-// Archive an item
-const archiveItem = async (id) => {
-    const item = await prisma.item.findUnique({
-        where: { id },
-    });
+// Archive an item and record the action
+const archiveItem = async (id, userId) => {
+    return prisma.$transaction(async (tx) => {
+        const item = await tx.item.findUnique({
+            where: { id },
+        });
 
-    if (!item) {
-        throw new Error("Item not found");
-    }
+        if (!item) {
+            throw new Error("Item not found");
+        }
 
-    if (item.isArchived) {
-        throw new Error("Item is already archived");
-    }
+        if (item.isArchived) {
+            throw new Error("Item is already archived");
+        }
 
-    return prisma.item.update({
-        where: { id },
-        data: { isArchived: true },
+        const archivedItem = await tx.item.update({
+            where: { id },
+            data: { isArchived: true },
+        });
+
+        await tx.itemHistoryEvent.create({
+            data: {
+                itemId: id,
+                eventType: "ITEM_ARCHIVED",
+                actorId: userId,
+            },
+        });
+
+        return archivedItem;
     });
 };
 
-// Restore an archived item
-const restoreItem = async (id) => {
-    const item = await prisma.item.findUnique({
-        where: { id },
-    });
+// Restore an item and record the action
+const restoreItem = async (id, userId) => {
+    return prisma.$transaction(async (tx) => {
+        const item = await tx.item.findUnique({
+            where: { id },
+        });
 
-    if (!item) {
-        throw new Error("Item not found");
-    }
+        if (!item) {
+            throw new Error("Item not found");
+        }
 
-    if (!item.isArchived) {
-        throw new Error("Item is not archived");
-    }
+        if (!item.isArchived) {
+            throw new Error("Item is not archived");
+        }
 
-    return prisma.item.update({
-        where: { id },
-        data: { isArchived: false },
-        include: {
-            category: true,
-        },
+        const restoredItem = await tx.item.update({
+            where: { id },
+            data: { isArchived: false },
+            include: {
+                category: true,
+            },
+        });
+
+        await tx.itemHistoryEvent.create({
+            data: {
+                itemId: id,
+                eventType: "ITEM_RESTORED",
+                actorId: userId,
+            },
+        });
+
+        return restoredItem;
     });
 };
 
@@ -147,6 +252,7 @@ module.exports = {
     createItem,
     getItems,
     getItemById,
+    getItemHistory,
     updateItem,
     archiveItem,
     restoreItem,
