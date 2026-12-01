@@ -1,20 +1,31 @@
 
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+} from "react-router-dom";
+
 import { AuthProvider, useAuth } from "./context/AuthContext";
+
 import Login from "./pages/Login";
+import Dashboard from "./pages/Dashboard";
+import Categories from "./pages/Categories";
+import Items from "./pages/Items";
+import ItemDetails from "./pages/ItemDetails";
+
+import ManagementLayout from "./components/ManagementLayout";
 import "./styles/global.scss";
 
-const Dashboard = () => {
-  const { user, logout } = useAuth();
+const ProtectedRoutes = () => {
+  const { isAuthenticated } = useAuth();
 
-  return (
-    <div style={{ padding: "40px" }}>
-      <h1>Welcome to StockFlow!</h1>
-      <p>Logged in as: {user?.name}</p>
-      <p>Role: {user?.role}</p>
-      <button onClick={logout}>Logout</button>
-    </div>
-  );
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <ManagementLayout />;
 };
 
 const AppRoutes = () => {
@@ -25,18 +36,45 @@ const AppRoutes = () => {
       <Route
         path="/login"
         element={
-          isAuthenticated ? <Navigate to="/dashboard" /> : <Login />
+          isAuthenticated
+            ? <Navigate to="/dashboard" replace />
+            : <Login />
         }
       />
+
+      <Route element={<ProtectedRoutes />}>
+        <Route
+          path="/dashboard"
+          element={<Dashboard />}
+        />
+
+        <Route
+          path="/categories"
+          element={<Categories />}
+        />
+
+        <Route
+          path="/items"
+          element={<Items />}
+        />
+
+        <Route
+          path="/items/:id"
+          element={<ItemDetails />}
+        />
+      </Route>
 
       <Route
-        path="/dashboard"
+        path="/"
         element={
-          isAuthenticated ? <Dashboard /> : <Navigate to="/login" />
+          <Navigate
+            to={isAuthenticated ? "/dashboard" : "/login"}
+            replace
+          />
         }
       />
 
-      <Route path="*" element={<Navigate to="/login" />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 };
