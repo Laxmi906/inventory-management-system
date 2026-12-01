@@ -1,0 +1,72 @@
+const { authenticate } = require("./middleware/auth.middleware");
+const { authorizeRoles } = require("./middleware/role.middleware");
+
+require("dotenv").config();
+
+const express = require("express");
+const cors = require("cors");
+const prisma = require("./config/database");
+
+const authRoutes = require("./modules/auth/auth.routes");
+
+const app = express();
+
+// Middlewares
+app.use(cors());
+app.use(express.json());
+
+// Health check
+app.get("/", (req, res) => {
+    res.send("Inventory Stock Control API is running!");
+});
+
+// Database connection test
+app.get("/test-db", async (req, res) => {
+    try {
+        await prisma.$connect();
+
+        res.json({
+            success: true,
+            message: "MySQL database connected successfully!",
+        });
+    } catch (error) {
+        console.error("Database connection error:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Database connection failed",
+        });
+    }
+});
+
+// Protected route: any logged-in user
+app.get("/api/protected", authenticate, (req, res) => {
+    res.json({
+        success: true,
+        message: "You are authenticated!",
+        user: req.user,
+    });
+});
+
+// Manager-only route
+app.get(
+    "/api/manager",
+    authenticate,
+    authorizeRoles("MANAGER"),
+    (req, res) => {
+        res.json({
+            success: true,
+            message: "Welcome, Manager!",
+        });
+    }
+);
+
+// Authentication routes
+app.use("/api/auth", authRoutes);
+
+// Start server
+const PORT = process.env.PORT || 5000;
+
+app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+});

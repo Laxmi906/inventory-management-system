@@ -1,0 +1,180 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum Role {
+  MANAGER
+  STAFF
+}
+
+enum MovementType {
+  RECEIPT
+  ISSUE
+  TRANSFER
+  ADJUSTMENT
+}
+
+enum AdjustmentDirection {
+  INCREASE
+  DECREASE
+}
+
+enum ItemHistoryEventType {
+  ITEM_CREATED
+  FIELD_CHANGED
+  NOTE_ADDED
+  ITEM_ARCHIVED
+  ITEM_RESTORED
+}
+
+model User {
+  id                 Int                 @id @default(autoincrement())
+  name               String
+  email              String              @unique
+  passwordHash       String
+  role               Role                @default(STAFF)
+  isActive           Boolean             @default(true)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  createdItems       Item[]              @relation("ItemCreator")
+  createdCategories  Category[]          @relation("CategoryCreator")
+  assignedLocations  UserLocation[]      @relation("AssignedUser")
+  assignmentsCreated UserLocation[]      @relation("AssignmentCreator")
+  recordedMovements  StockMovement[]     @relation("MovementRecorder")
+  historyEvents      ItemHistoryEvent[]  @relation("HistoryActor")
+  dismissedAlerts    StockAlertCycle[]   @relation("AlertDismisser")
+}
+
+model Location {
+  id                   Int             @id @default(autoincrement())
+  name                 String
+  code                 String          @unique
+  address              String?         @db.Text
+  isActive             Boolean         @default(true)
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  staffAssignments     UserLocation[]
+  movementsAtLocation  StockMovement[] @relation("MovementLocation")
+  transfersFrom        StockMovement[] @relation("TransferSource")
+  transfersTo          StockMovement[] @relation("TransferDestination")
+}
+
+model UserLocation {
+  userId       Int
+  locationId   Int
+  assignedById Int
+  assignedAt   DateTime @default(now())
+
+  user         User     @relation("AssignedUser", fields: [userId], references: [id], onDelete: Restrict)
+  location     Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  assignedBy   User     @relation("AssignmentCreator", fields: [assignedById], references: [id], onDelete: Restrict)
+
+  @@id([userId, locationId])
+  @@index([locationId])
+  @@index([assignedById])
+}
+
+model Category {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  createdById Int
+  createdAt   DateTime @default(now())
+
+  createdBy   User     @relation("CategoryCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  items       Item[]
+}
+
+model Item {
+  id             Int                 @id @default(autoincrement())
+  sku            String              @unique
+  name           String
+  description    String?             @db.Text
+  unitOfMeasure  String
+  reorderLevel   Decimal             @default(0) @db.Decimal(14, 3)
+  isArchived     Boolean             @default(false)
+  categoryId     Int
+  createdById    Int
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  category       Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdBy      User                @relation("ItemCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  movements      StockMovement[]
+  historyEvents  ItemHistoryEvent[]
+  alertCycles    StockAlertCycle[]
+
+  @@index([name])
+  @@index([categoryId])
+  @@index([isArchived])
+}
+
+model StockMovement {
+  id                    Int                  @id @default(autoincrement())
+  itemId                Int
+  movementType          MovementType
+  quantity              Decimal              @db.Decimal(14, 3)
+  locationId            Int?
+  sourceLocationId      Int?
+  destinationLocationId Int?
+  adjustmentDirection   AdjustmentDirection?
+  reason                String?              @db.Text
+  recordedById          Int
+  createdAt             DateTime             @default(now())
+
+  item                  Item                 @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  recordedBy            User                 @relation("MovementRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  location              Location?            @relation("MovementLocation", fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sourceLocation        Location?            @relation("TransferSource", fields: [sourceLocationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  destinationLocation   Location?            @relation("TransferDestination", fields: [destinationLocationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([itemId, createdAt])
+  @@index([locationId])
+  @@index([sourceLocationId])
+  @@index([destinationLocationId])
+  @@index([recordedById])
+  @@index([createdAt])
+}
+
+model ItemHistoryEvent {
+  id        Int                  @id @default(autoincrement())
+  itemId    Int
+  eventType ItemHistoryEventType
+  fieldName String?
+  oldValue  String?              @db.Text
+  newValue  String?              @db.Text
+  note      String?              @db.Text
+  actorId   Int
+  createdAt DateTime             @default(now())
+
+  item      Item                 @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  actor     User                 @relation("HistoryActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([itemId, createdAt])
+}
+
+model StockAlertCycle {
+  id            Int       @id @default(autoincrement())
+  itemId        Int
+  triggeredAt   DateTime  @default(now())
+  dismissedAt   DateTime?
+  dismissedById Int?
+  resolvedAt    DateTime?
+
+  item          Item      @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  dismissedBy   User?     @relation("AlertDismisser", fields: [dismissedById], references: [id], onDelete: Restrict)
+
+  @@index([itemId, resolvedAt])
+  @@index([dismissedAt])
+}
