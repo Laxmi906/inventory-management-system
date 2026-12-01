@@ -1,7 +1,8 @@
+require("dotenv").config();
 const { authenticate } = require("./middleware/auth.middleware");
 const { authorizeRoles } = require("./middleware/role.middleware");
+const categoryRoutes = require("./modules/categories/category.routes");
 
-require("dotenv").config();
 
 const express = require("express");
 const cors = require("cors");
@@ -63,6 +64,8 @@ app.get(
 
 // Authentication routes
 app.use("/api/auth", authRoutes);
+
+app.use("/api/categories", categoryRoutes);
 
 // Start server
 const PORT = process.env.PORT || 5000;
