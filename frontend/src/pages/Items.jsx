@@ -1,8 +1,9 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import api from "../services/api";
+import "../styles/Items.scss";
 
 const initialForm = {
   sku: "",
@@ -19,39 +20,103 @@ const Items = () => {
 
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [locations, setLocations] = useState([]);
+
   const [form, setForm] = useState(initialForm);
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+
+  // Inventory filters
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [locationId, setLocationId] = useState("");
+  const [lowStock, setLowStock] = useState(false);
+  const [sortBy, setSortBy] = useState("name");
+  const [sortOrder, setSortOrder] = useState("asc");
+
+  // Pagination
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({
+    total: 0,
+    page: 1,
+    limit: 10,
+    totalPages: 1,
+  });
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const fetchItems = async () => {
+  // Debounce search to avoid sending a request for every keystroke.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const fetchItems = useCallback(async () => {
     try {
       setLoading(true);
 
-      const response = await api.get(
-        showArchived ? "/items?includeArchived=true" : "/items"
+      const params = {
+        search: debouncedSearch || undefined,
+        categoryId: categoryId || undefined,
+        locationId: locationId || undefined,
+        lowStock: lowStock ? "true" : undefined,
+        archived: isManager && showArchived ? "all" : "false",
+        sortBy,
+        sortOrder,
+        page,
+        limit: 10,
+      };
+
+      const response = await api.get("/items", { params });
+
+      setItems(response.data.data || []);
+      setPagination(
+        response.data.pagination || {
+          total: response.data.count || 0,
+          page: 1,
+          limit: 10,
+          totalPages: 1,
+        }
       );
 
-      setItems(response.data.data);
       setError("");
     } catch (err) {
       setError(
         err.response?.data?.message || "Unable to fetch items."
       );
+      setItems([]);
     } finally {
       setLoading(false);
     }
-  };
+  }, [
+    debouncedSearch,
+    categoryId,
+    locationId,
+    lowStock,
+    isManager,
+    showArchived,
+    sortBy,
+    sortOrder,
+    page,
+  ]);
+
+  useEffect(() => {
+    fetchItems();
+  }, [fetchItems]);
 
   const fetchCategories = async () => {
     try {
       const response = await api.get("/categories");
-      setCategories(response.data.data);
+      setCategories(response.data.data || []);
     } catch (err) {
       setError(
         err.response?.data?.message || "Unable to fetch categories."
@@ -59,13 +124,33 @@ const Items = () => {
     }
   };
 
-  useEffect(() => {
-    fetchItems();
-  }, [showArchived]);
+  const fetchLocations = async () => {
+    try {
+      const response = await api.get("/locations");
+      setLocations(response.data.data || []);
+    } catch (err) {
+      setError(
+        err.response?.data?.message || "Unable to fetch locations."
+      );
+    }
+  };
 
   useEffect(() => {
     fetchCategories();
+    fetchLocations();
   }, []);
+
+  const resetFilters = () => {
+    setSearch("");
+    setDebouncedSearch("");
+    setCategoryId("");
+    setLocationId("");
+    setLowStock(false);
+    setSortBy("name");
+    setSortOrder("asc");
+    setShowArchived(false);
+    setPage(1);
+  };
 
   const openCreateForm = () => {
     setEditingId(null);
@@ -137,7 +222,9 @@ const Items = () => {
       setShowForm(false);
       setForm(initialForm);
       setEditingId(null);
+      setPage(1);
 
+      // Fetch the updated list after the form operation.
       await fetchItems();
     } catch (err) {
       setError(
@@ -184,12 +271,29 @@ const Items = () => {
     }
   };
 
+  const formatQuantity = (value) => {
+    const quantity = Number(value ?? 0);
+    return Number.isFinite(quantity) ? quantity.toFixed(3) : "0.000";
+  };
+
+  const changePage = (nextPage) => {
+    if (
+      nextPage < 1 ||
+      nextPage > pagination.totalPages ||
+      nextPage === page
+    ) {
+      return;
+    }
+
+    setPage(nextPage);
+  };
+
   return (
-    <div className="page-container">
+    <div className="page-container items-page">
       <div className="page-heading">
         <div>
           <h1>Items</h1>
-          <p>Manage your inventory item records.</p>
+          <p>Search, filter, and manage your inventory.</p>
         </div>
 
         {isManager && (
@@ -201,19 +305,6 @@ const Items = () => {
           </button>
         )}
       </div>
-
-      {isManager && (
-        <div className="filter-bar">
-          <label>
-            <input
-              type="checkbox"
-              checked={showArchived}
-              onChange={(event) => setShowArchived(event.target.checked)}
-            />
-            Show archived items
-          </label>
-        </div>
-      )}
 
       {error && <div className="alert alert-error">{error}</div>}
       {message && <div className="alert alert-success">{message}</div>}
@@ -326,95 +417,269 @@ const Items = () => {
         </div>
       )}
 
+      <div className="content-card items-filter-card">
+        <div className="items-filter-heading">
+          <div>
+            <h2>Inventory Filters</h2>
+            <p>Find items using the available filters.</p>
+          </div>
+
+          <button
+            type="button"
+            className="items-reset-button"
+            onClick={resetFilters}
+          >
+            Reset filters
+          </button>
+        </div>
+
+        <div className="items-filter-grid">
+          <div className="items-filter-field search-field">
+            <label htmlFor="item-search">Search</label>
+            <input
+              id="item-search"
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search by item name or SKU..."
+            />
+          </div>
+
+          <div className="items-filter-field">
+            <label htmlFor="item-category">Category</label>
+            <select
+              id="item-category"
+              value={categoryId}
+              onChange={(event) => {
+                setCategoryId(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">All categories</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="items-filter-field">
+            <label htmlFor="item-location">Location</label>
+            <select
+              id="item-location"
+              value={locationId}
+              onChange={(event) => {
+                setLocationId(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">All locations</option>
+              {locations.map((location) => (
+                <option key={location.id} value={location.id}>
+                  {location.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="items-filter-field">
+            <label htmlFor="item-sort">Sort by</label>
+            <select
+              id="item-sort"
+              value={sortBy}
+              onChange={(event) => {
+                setSortBy(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="name">Item name</option>
+              <option value="onHand">On-hand quantity</option>
+              <option value="reorderLevel">Reorder level</option>
+            </select>
+          </div>
+
+          <div className="items-filter-field">
+            <label htmlFor="item-sort-order">Sort order</label>
+            <select
+              id="item-sort-order"
+              value={sortOrder}
+              onChange={(event) => {
+                setSortOrder(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="asc">Ascending</option>
+              <option value="desc">Descending</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="items-filter-options">
+          <label className="items-checkbox">
+            <input
+              type="checkbox"
+              checked={lowStock}
+              onChange={(event) => {
+                setLowStock(event.target.checked);
+                setPage(1);
+              }}
+            />
+            <span>Show items at or below reorder level</span>
+          </label>
+
+          {isManager && (
+            <label className="items-checkbox">
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(event) => {
+                  setShowArchived(event.target.checked);
+                  setPage(1);
+                }}
+              />
+              <span>Include archived items</span>
+            </label>
+          )}
+        </div>
+      </div>
+
       <div className="content-card">
-        <h2>{showArchived ? "All Items" : "Active Items"}</h2>
+        <div className="items-table-heading">
+          <div>
+            <h2>
+              {showArchived ? "All Items" : "Active Items"}
+            </h2>
+            <p>
+              {pagination.total} item
+              {pagination.total === 1 ? "" : "s"} found
+            </p>
+          </div>
+        </div>
 
         {loading ? (
           <p className="loading-text">Loading items...</p>
         ) : items.length === 0 ? (
-          <p className="empty-state">No items found.</p>
+          <div className="items-empty-state">
+            <h3>No items found</h3>
+            <p>Try changing your search or filter criteria.</p>
+          </div>
         ) : (
-          <div className="table-wrapper">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>SKU</th>
-                  <th>Item Name</th>
-                  <th>Category</th>
-                  <th>Unit</th>
-                  <th>Reorder Level</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
+          <>
+            <div className="table-wrapper">
+              <table className="data-table items-data-table">
+                <thead>
+                  <tr>
+                    <th>SKU</th>
+                    <th>Item Name</th>
+                    <th>Category</th>
+                    <th>Unit</th>
+                    <th>On Hand</th>
+                    <th>Reorder Level</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
 
-              <tbody>
-                {items.map((item) => (
-                  <tr key={item.id}>
-                    <td>{item.sku}</td>
+                <tbody>
+                  {items.map((item) => (
+                    <tr key={item.id}>
+                      <td>{item.sku}</td>
 
-                    <td>
-                      <strong>{item.name}</strong>
-                    </td>
+                      <td>
+                        <strong>{item.name}</strong>
+                      </td>
 
-                    <td>{item.category?.name || "—"}</td>
-                    <td>{item.unitOfMeasure}</td>
-                    <td>{String(item.reorderLevel)}</td>
+                      <td>{item.category?.name || item.categoryName || "—"}</td>
+                      <td>{item.unitOfMeasure}</td>
 
-                    <td>
-                      <span
-                        className={
-                          item.isArchived
-                            ? "status-pill archived"
-                            : "status-pill active"
-                        }
-                      >
-                        {item.isArchived ? "Archived" : "Active"}
-                      </span>
-                    </td>
+                      <td>
+                        <span className="items-quantity">
+                          {formatQuantity(item.onHandQuantity)}
+                        </span>
+                      </td>
 
-                    <td>
-                      <div className="action-buttons">
-                        <Link
-                          to={`/items/${item.id}`}
-                          className="table-link"
+                      <td>{formatQuantity(item.reorderLevel)}</td>
+
+                      <td>
+                        <span
+                          className={
+                            item.isArchived
+                              ? "status-pill archived"
+                              : "status-pill active"
+                          }
                         >
-                          View
-                        </Link>
+                          {item.isArchived ? "Archived" : "Active"}
+                        </span>
+                      </td>
 
-                        {isManager && !item.isArchived && (
-                          <>
+                      <td>
+                        <div className="action-buttons">
+                          <Link
+                            to={`/items/${item.id}`}
+                            className="table-link"
+                          >
+                            View
+                          </Link>
+
+                          {isManager && !item.isArchived && (
+                            <>
+                              <button
+                                className="table-action"
+                                onClick={() => openEditForm(item)}
+                              >
+                                Edit
+                              </button>
+
+                              <button
+                                className="table-action danger"
+                                onClick={() => handleArchive(item.id)}
+                              >
+                                Archive
+                              </button>
+                            </>
+                          )}
+
+                          {isManager && item.isArchived && (
                             <button
                               className="table-action"
-                              onClick={() => openEditForm(item)}
+                              onClick={() => handleRestore(item.id)}
                             >
-                              Edit
+                              Restore
                             </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
-                            <button
-                              className="table-action danger"
-                              onClick={() => handleArchive(item.id)}
-                            >
-                              Archive
-                            </button>
-                          </>
-                        )}
+            <div className="items-pagination">
+              <span>
+                Page {pagination.page} of {Math.max(pagination.totalPages, 1)}
+              </span>
 
-                        {isManager && item.isArchived && (
-                          <button
-                            className="table-action"
-                            onClick={() => handleRestore(item.id)}
-                          >
-                            Restore
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              <div className="items-pagination-actions">
+                <button
+                  type="button"
+                  onClick={() => changePage(page - 1)}
+                  disabled={page <= 1 || loading}
+                >
+                  Previous
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => changePage(page + 1)}
+                  disabled={page >= pagination.totalPages || loading}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>
