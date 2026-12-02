@@ -1,6 +1,8 @@
 
 const { Prisma } = require("@prisma/client");
 const prisma = require("../../config/database");
+const { syncItemAlertCycle } = require("../alerts/alert.service");
+
 
 const createError = (message, statusCode = 400) => {
     const error = new Error(message);
@@ -117,7 +119,7 @@ const createReceipt = async (data, user) => {
         await lockItem(tx, data.itemId);
         await validateLocationAccess(tx, data.locationId, user);
 
-        const movement = await tx.stockMovement.create({
+                const movement = await tx.stockMovement.create({
             data: {
                 itemId: data.itemId,
                 movementType: "RECEIPT",
@@ -127,6 +129,8 @@ const createReceipt = async (data, user) => {
                 recordedById: user.userId,
             },
         });
+
+        await syncItemAlertCycle(tx, data.itemId);
 
         return movement;
     });
@@ -153,7 +157,7 @@ const createIssue = async (data, user) => {
             );
         }
 
-        return tx.stockMovement.create({
+                const movement = await tx.stockMovement.create({
             data: {
                 itemId: data.itemId,
                 movementType: "ISSUE",
@@ -163,6 +167,10 @@ const createIssue = async (data, user) => {
                 recordedById: user.userId,
             },
         });
+
+        await syncItemAlertCycle(tx, data.itemId);
+
+        return movement;
     });
 };
 
@@ -195,7 +203,7 @@ const createTransfer = async (data, user) => {
             );
         }
 
-        return tx.stockMovement.create({
+                const movement = await tx.stockMovement.create({
             data: {
                 itemId: data.itemId,
                 movementType: "TRANSFER",
@@ -206,6 +214,10 @@ const createTransfer = async (data, user) => {
                 recordedById: user.userId,
             },
         });
+
+        await syncItemAlertCycle(tx, data.itemId);
+
+        return movement;
     });
 };
 
@@ -239,7 +251,7 @@ const createAdjustment = async (data, user) => {
             }
         }
 
-        return tx.stockMovement.create({
+                const movement = await tx.stockMovement.create({
             data: {
                 itemId: data.itemId,
                 movementType: "ADJUSTMENT",
@@ -250,6 +262,10 @@ const createAdjustment = async (data, user) => {
                 recordedById: user.userId,
             },
         });
+
+        await syncItemAlertCycle(tx, data.itemId);
+
+        return movement;
     });
 };
 

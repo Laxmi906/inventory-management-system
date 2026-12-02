@@ -385,3 +385,98 @@
     flex-direction: column;
   }
 }
+
+
+.alert-cycles-panel {
+  .dashboard-panel-heading {
+    align-items: center;
+  }
+}
+
+.alert-count {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 20px;
+  padding: 6px 11px;
+  background: #fff7ed;
+  color: #c2410c;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.alert-status {
+  display: inline-block;
+  border-radius: 20px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.alert-status-active {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.alert-status-dismissed {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.alert-status-resolved {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.alert-dismiss-button {
+  border: 1px solid #dbe2ea;
+  border-radius: 7px;
+  padding: 7px 11px;
+  background: #fff;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: #f1f5f9;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+}
+
+.alert-no-action {
+  color: #94a3b8;
+}
+
+.alert-error {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 15px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  padding: 11px 13px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12px;
+
+  button {
+    border: none;
+    background: transparent;
+    color: #991b1b;
+    font-weight: 700;
+    cursor: pointer;
+  }
+}
+
+@media (max-width: 750px) {
+  .alert-cycles-panel .dashboard-panel-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

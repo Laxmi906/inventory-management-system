@@ -7,6 +7,7 @@ const locationRoutes = require("./modules/locations/location.routes");
 const movementRoutes = require("./modules/movements/movement.routes");
 const inventoryToolsRoutes = require("./modules/inventory-tools/inventory-tools.routes");
 const dashboardRoutes = require("./modules/dashboard/dashboard.routes");
+const alertRoutes = require("./modules/alerts/alert.routes");
 
 const express = require("express");
 const cors = require("cors");
@@ -74,6 +75,7 @@ app.use("/api/locations", locationRoutes);
 app.use("/api/movements", movementRoutes);
 app.use("/api/inventory-tools", inventoryToolsRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/alerts", alertRoutes);
 
 // Start server
 const PORT = process.env.PORT || 5000;
