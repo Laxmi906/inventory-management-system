@@ -1,5 +1,4 @@
 
-
 import {
   BrowserRouter,
   Routes,
@@ -15,6 +14,7 @@ import Categories from "./pages/Categories";
 import Items from "./pages/Items";
 import ItemDetails from "./pages/ItemDetails";
 import Locations from "./pages/Locations";
+import StockMovements from "./pages/StockMovements";
 
 import ManagementLayout from "./components/ManagementLayout";
 import "./styles/global.scss";
@@ -44,26 +44,12 @@ const AppRoutes = () => {
       />
 
       <Route element={<ProtectedRoutes />}>
-        <Route
-          path="/dashboard"
-          element={<Dashboard />}
-        />
-
-        <Route
-          path="/categories"
-          element={<Categories />}
-        />
-
-        <Route
-          path="/items"
-          element={<Items />}
-        />
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/categories" element={<Categories />} />
+        <Route path="/items" element={<Items />} />
         <Route path="/locations" element={<Locations />} />
-
-        <Route
-          path="/items/:id"
-          element={<ItemDetails />}
-        />
+        <Route path="/movements" element={<StockMovements />} />
+        <Route path="/items/:id" element={<ItemDetails />} />
       </Route>
 
       <Route
@@ -75,7 +61,6 @@ const AppRoutes = () => {
           />
         }
       />
-      
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

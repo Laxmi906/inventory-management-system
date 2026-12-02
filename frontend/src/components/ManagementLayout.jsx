@@ -36,6 +36,7 @@ const ManagementLayout = () => {
           <NavLink to="/categories">Categories</NavLink>
           <NavLink to="/items">Items</NavLink>
           <NavLink to="/locations">Locations</NavLink>
+          <NavLink to="/movements">Stock Movements</NavLink>
         </nav>
 
         <button className="logout-button" onClick={handleLogout}>
@@ -50,9 +51,7 @@ const ManagementLayout = () => {
             <p>Manage your stock efficiently</p>
           </div>
 
-          <div className="topbar-role">
-            {user?.role}
-          </div>
+          <div className="topbar-role">{user?.role}</div>
         </header>
 
         <section className="page-content">
