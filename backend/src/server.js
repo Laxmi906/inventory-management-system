@@ -3,6 +3,7 @@ const { authenticate } = require("./middleware/auth.middleware");
 const { authorizeRoles } = require("./middleware/role.middleware");
 const categoryRoutes = require("./modules/categories/category.routes");
 const itemRoutes = require("./modules/items/item.routes");
+const locationRoutes = require("./modules/locations/location.routes");
 
 const express = require("express");
 const cors = require("cors");
@@ -66,6 +67,7 @@ app.get(
 app.use("/api/auth", authRoutes);
 app.use("/api/categories", categoryRoutes);
 app.use("/api/items", itemRoutes);
+app.use("/api/locations", locationRoutes);
 
 // Start server
 const PORT = process.env.PORT || 5000;
