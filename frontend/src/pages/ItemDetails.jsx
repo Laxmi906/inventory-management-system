@@ -4,6 +4,18 @@ import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import api from "../services/api";
 
+const formatHistoryFieldName = (fieldName) => {
+  const labels = {
+    name: "Item name",
+    category: "Category",
+    categoryId: "Category",
+    reorderLevel: "Reorder level",
+  };
+
+  return labels[fieldName] || fieldName;
+};
+
+
 const ItemDetails = () => {
   const { id } = useParams();
   const { user } = useAuth();
@@ -195,7 +207,7 @@ const ItemDetails = () => {
 
                   {event.fieldName && (
                     <p>
-                      <strong>{event.fieldName}:</strong>{" "}
+                      <strong>{formatHistoryFieldName(event.fieldName)}:</strong>{" "}
                       {event.oldValue} → {event.newValue}
                     </p>
                   )}

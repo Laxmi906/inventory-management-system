@@ -394,10 +394,15 @@ const getItemHistory = async (id, includeArchived = false) => {
 };
 
 // Update an item and record changed fields
+
+// Update an item and record changed fields in readable form
 const updateItem = async (id, itemData, userId) => {
     return prisma.$transaction(async (tx) => {
         const existingItem = await tx.item.findUnique({
             where: { id },
+            include: {
+                category: true,
+            },
         });
 
         if (!existingItem) {
@@ -408,35 +413,53 @@ const updateItem = async (id, itemData, userId) => {
             throw new Error("Archived items cannot be updated");
         }
 
+        // Resolve the category so the timeline stores names, not IDs.
+        let newCategory = existingItem.category;
+
         if (itemData.categoryId !== undefined) {
-            const category = await tx.category.findUnique({
+            newCategory = await tx.category.findUnique({
                 where: { id: itemData.categoryId },
             });
 
-            if (!category) {
+            if (!newCategory) {
                 throw new Error("Category not found");
             }
         }
 
-        const fieldsToTrack = [
-            "name",
-            "categoryId",
-            "reorderLevel",
-        ];
-
         const changes = [];
 
-        for (const field of fieldsToTrack) {
-            if (
-                itemData[field] !== undefined &&
-                String(itemData[field]) !== String(existingItem[field])
-            ) {
-                changes.push({
-                    fieldName: field,
-                    oldValue: String(existingItem[field]),
-                    newValue: String(itemData[field]),
-                });
-            }
+        if (
+            itemData.name !== undefined &&
+            itemData.name !== existingItem.name
+        ) {
+            changes.push({
+                fieldName: "name",
+                oldValue: existingItem.name,
+                newValue: itemData.name,
+            });
+        }
+
+        if (
+            itemData.categoryId !== undefined &&
+            itemData.categoryId !== existingItem.categoryId
+        ) {
+            changes.push({
+                fieldName: "category",
+                oldValue: existingItem.category.name,
+                newValue: newCategory.name,
+            });
+        }
+
+        if (
+            itemData.reorderLevel !== undefined &&
+            String(itemData.reorderLevel) !==
+                String(existingItem.reorderLevel)
+        ) {
+            changes.push({
+                fieldName: "reorderLevel",
+                oldValue: String(existingItem.reorderLevel),
+                newValue: String(itemData.reorderLevel),
+            });
         }
 
         const updatedItem = await tx.item.update({
@@ -463,6 +486,7 @@ const updateItem = async (id, itemData, userId) => {
         return updatedItem;
     });
 };
+
 
 // Archive an item and record the action
 const archiveItem = async (id, userId) => {
