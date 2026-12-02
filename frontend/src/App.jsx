@@ -15,6 +15,7 @@ import Items from "./pages/Items";
 import ItemDetails from "./pages/ItemDetails";
 import Locations from "./pages/Locations";
 import StockMovements from "./pages/StockMovements";
+import InventoryTools from "./pages/InventoryTools";
 
 import ManagementLayout from "./components/ManagementLayout";
 import "./styles/global.scss";
@@ -49,7 +50,9 @@ const AppRoutes = () => {
         <Route path="/items" element={<Items />} />
         <Route path="/locations" element={<Locations />} />
         <Route path="/movements" element={<StockMovements />} />
+        <Route path="/inventory-tools" element={<InventoryTools />} />
         <Route path="/items/:id" element={<ItemDetails />} />
+        
       </Route>
 
       <Route

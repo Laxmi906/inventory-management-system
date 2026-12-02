@@ -37,6 +37,7 @@ const ManagementLayout = () => {
           <NavLink to="/items">Items</NavLink>
           <NavLink to="/locations">Locations</NavLink>
           <NavLink to="/movements">Stock Movements</NavLink>
+          <NavLink to="/inventory-tools">Inventory Tools</NavLink>
         </nav>
 
         <button className="logout-button" onClick={handleLogout}>
