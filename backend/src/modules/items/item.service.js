@@ -1,5 +1,6 @@
 
 const prisma = require("../../config/database");
+const { Prisma } = require("@prisma/client");
 
 // Create a new item and record its creation
 const createItem = async (itemData, userId) => {
@@ -48,17 +49,299 @@ const createItem = async (itemData, userId) => {
 };
 
 // Get all items
-const getItems = async (includeArchived = false) => {
-    return prisma.item.findMany({
-        where: includeArchived ? {} : { isArchived: false },
-        include: {
-            category: true,
+
+// Get items with server-side search, filters, sorting and pagination.
+// Stock is calculated from the immutable movement ledger.
+const getItems = async (options = {}) => {
+    const {
+        search = "",
+        categoryId,
+        locationId,
+        archived = "false",
+        lowStock = false,
+        sortBy = "name",
+        sortOrder = "asc",
+        page = 1,
+        limit = 10,
+        user,
+    } = options;
+
+    // Staff can only see stock at their assigned locations.
+    let assignedLocationIds = [];
+
+    if (user.role === "STAFF") {
+        const assignments = await prisma.userLocation.findMany({
+            where: { userId: user.userId },
+            select: { locationId: true },
+        });
+
+        assignedLocationIds = assignments.map(
+            (assignment) => assignment.locationId
+        );
+    }
+
+    // Validate a requested location and enforce staff permissions.
+    if (locationId !== undefined) {
+        const location = await prisma.location.findUnique({
+            where: { id: locationId },
+            select: { id: true },
+        });
+
+        if (!location) {
+            const error = new Error("Location not found");
+            error.statusCode = 404;
+            throw error;
+        }
+
+        if (
+            user.role === "STAFF" &&
+            !assignedLocationIds.includes(locationId)
+        ) {
+            const error = new Error(
+                "You are not assigned to this location"
+            );
+            error.statusCode = 403;
+            throw error;
+        }
+    }
+
+    // Convert every ledger movement into its stock effect.
+    const stockCtes = Prisma.sql`
+        WITH movement_effects AS (
+            SELECT
+                itemId,
+                locationId,
+                quantity AS effect
+            FROM StockMovement
+            WHERE movementType = 'RECEIPT'
+
+            UNION ALL
+
+            SELECT
+                itemId,
+                locationId,
+                -quantity AS effect
+            FROM StockMovement
+            WHERE movementType = 'ISSUE'
+
+            UNION ALL
+
+            SELECT
+                itemId,
+                sourceLocationId AS locationId,
+                -quantity AS effect
+            FROM StockMovement
+            WHERE movementType = 'TRANSFER'
+
+            UNION ALL
+
+            SELECT
+                itemId,
+                destinationLocationId AS locationId,
+                quantity AS effect
+            FROM StockMovement
+            WHERE movementType = 'TRANSFER'
+
+            UNION ALL
+
+            SELECT
+                itemId,
+                locationId,
+                CASE
+                    WHEN adjustmentDirection = 'INCREASE'
+                    THEN quantity
+                    ELSE -quantity
+                END AS effect
+            FROM StockMovement
+            WHERE movementType = 'ADJUSTMENT'
+        ),
+        stock_by_location AS (
+            SELECT
+                itemId,
+                locationId,
+                SUM(effect) AS quantity
+            FROM movement_effects
+            WHERE locationId IS NOT NULL
+            GROUP BY itemId, locationId
+        ),
+        stock_totals AS (
+            SELECT
+                itemId,
+                SUM(quantity) AS totalQuantity
+            FROM stock_by_location
+            GROUP BY itemId
+        ),
+        visible_stock_totals AS (
+            ${
+                user.role === "MANAGER"
+                    ? Prisma.sql`
+                        SELECT
+                            itemId,
+                            totalQuantity AS visibleQuantity
+                        FROM stock_totals
+                    `
+                    : assignedLocationIds.length > 0
+                        ? Prisma.sql`
+                            SELECT
+                                itemId,
+                                SUM(quantity) AS visibleQuantity
+                            FROM stock_by_location
+                            WHERE locationId IN (
+                                ${Prisma.join(assignedLocationIds)}
+                            )
+                            GROUP BY itemId
+                        `
+                        : Prisma.sql`
+                            SELECT
+                                itemId,
+                                SUM(quantity) AS visibleQuantity
+                            FROM stock_by_location
+                            WHERE 1 = 0
+                            GROUP BY itemId
+                        `
+            }
+        )
+    `;
+
+    // Build filters. The location filter changes the displayed stock,
+    // but does not remove items with zero stock at that location.
+    const conditions = [];
+
+    if (archived !== "all") {
+        conditions.push(
+            Prisma.sql`i.isArchived = ${archived === "true"}`
+        );
+    }
+
+    if (categoryId !== undefined) {
+        conditions.push(
+            Prisma.sql`i.categoryId = ${categoryId}`
+        );
+    }
+
+    if (search.trim()) {
+        const searchValue = `%${search.trim()}%`;
+
+        conditions.push(
+            Prisma.sql`(
+                i.name LIKE ${searchValue}
+                OR i.sku LIKE ${searchValue}
+            )`
+        );
+    }
+
+    // Low stock is always calculated using the total stock across
+    // every location, not just the currently selected location.
+    if (lowStock) {
+        conditions.push(
+            Prisma.sql`
+                COALESCE(st.totalQuantity, 0) <= i.reorderLevel
+            `
+        );
+    }
+
+    const whereClause = conditions.length > 0
+    ? Prisma.join(conditions, " AND ")
+    : Prisma.sql`1 = 1`;
+
+    // Determine which stock quantity is displayed and sorted.
+    const onHandExpression =
+        locationId !== undefined
+            ? Prisma.sql`COALESCE(selectedStock.quantity, 0)`
+            : Prisma.sql`COALESCE(vst.visibleQuantity, 0)`;
+
+    const visibleTotalExpression =
+    user.role === "MANAGER"
+        ? Prisma.sql`COALESCE(st.totalQuantity, 0)`
+        : Prisma.sql`COALESCE(vst.visibleQuantity, 0)`;        
+
+    const sortExpressions = {
+        name: Prisma.sql`i.name`,
+        reorderLevel: Prisma.sql`i.reorderLevel`,
+        onHand: onHandExpression,
+    };
+
+    const orderExpression = sortExpressions[sortBy];
+    const direction = Prisma.raw(
+        sortOrder === "desc" ? "DESC" : "ASC"
+    );
+
+    const offset = (page - 1) * limit;
+
+    // Count all matching items before applying pagination.
+    const countRows = await prisma.$queryRaw(Prisma.sql`
+        ${stockCtes}
+        SELECT COUNT(*) AS total
+        FROM Item i
+        LEFT JOIN stock_totals st
+            ON st.itemId = i.id
+        WHERE ${whereClause}
+    `);
+
+    // Fetch only the requested page.
+    const rows = await prisma.$queryRaw(Prisma.sql`
+        ${stockCtes}
+        SELECT
+            i.id,
+            i.sku,
+            i.name,
+            i.description,
+            i.unitOfMeasure,
+            i.reorderLevel,
+            i.isArchived,
+            i.categoryId,
+            i.createdById,
+            i.createdAt,
+            i.updatedAt,
+
+            c.name AS categoryName,
+
+            ${visibleTotalExpression} AS totalStockQuantity,
+
+            ${onHandExpression} AS onHandQuantity
+
+        FROM Item i
+
+        INNER JOIN Category c
+            ON c.id = i.categoryId
+
+        LEFT JOIN stock_totals st
+            ON st.itemId = i.id
+
+        LEFT JOIN visible_stock_totals vst
+            ON vst.itemId = i.id
+
+        LEFT JOIN stock_by_location selectedStock
+            ON selectedStock.itemId = i.id
+            AND selectedStock.locationId = ${locationId ?? null}
+
+        WHERE ${whereClause}
+
+        ORDER BY ${orderExpression} ${direction}, i.id ASC
+
+        LIMIT ${limit}
+        OFFSET ${offset}
+    `);
+
+    const total = Number(countRows[0].total);
+
+    const items = rows.map((row) => ({
+        ...row,
+        category: {
+            id: row.categoryId,
+            name: row.categoryName,
         },
-        orderBy: {
-            name: "asc",
-        },
-    });
+    }));
+
+    return {
+        items,
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+    };
 };
+
 
 // Get one item by ID
 const getItemById = async (id, includeArchived = false) => {

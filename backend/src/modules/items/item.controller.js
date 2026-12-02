@@ -92,28 +92,110 @@ const createItem = async (req, res) => {
 };
 
 // GET /api/items
+
+// Validation for item listing, filtering and pagination
+const getItemsQuerySchema = z.object({
+    search: z.string().trim().max(100).optional(),
+
+    categoryId: z.coerce.number().int().positive().optional(),
+
+    locationId: z.coerce.number().int().positive().optional(),
+
+    archived: z.enum(["all", "true", "false"]).optional(),
+
+    includeArchived: z.enum(["true", "false"]).optional(),
+
+    lowStock: z.enum(["true", "false"]).optional(),
+
+    sortBy: z.enum([
+        "name",
+        "onHand",
+        "reorderLevel",
+    ]).optional(),
+
+    sortOrder: z.enum(["asc", "desc"]).optional(),
+
+    page: z.coerce.number().int().positive().optional(),
+
+    limit: z.coerce.number().int().positive().max(100).optional(),
+});
+
+// GET /api/items
 const getItems = async (req, res) => {
     try {
-        const includeArchived = req.query.includeArchived === "true";
+        const validation = getItemsQuerySchema.safeParse(req.query);
 
-        if (includeArchived && req.user.role !== "MANAGER") {
+        if (!validation.success) {
+            return res.status(400).json({
+                success: false,
+                message: validation.error.issues[0].message,
+            });
+        }
+
+        const query = validation.data;
+
+        // Backward compatibility with the old show-archived checkbox.
+        let archived = query.archived;
+
+        if (archived === undefined) {
+            archived =
+                query.includeArchived === "true"
+                    ? "all"
+                    : "false";
+        }
+
+        // Staff cannot access archived items.
+        if (
+            req.user.role !== "MANAGER" &&
+            (archived === "all" || archived === "true")
+        ) {
             return res.status(403).json({
                 success: false,
                 message: "Only managers can view archived items",
             });
         }
 
-        const items = await itemService.getItems(includeArchived);
+        const result = await itemService.getItems({
+            search: query.search || "",
+            categoryId: query.categoryId,
+            locationId: query.locationId,
+            archived,
+            lowStock: query.lowStock === "true",
+            sortBy: query.sortBy || "name",
+            sortOrder: query.sortOrder || "asc",
+            page: query.page || 1,
+            limit: query.limit || 10,
+            user: req.user,
+        });
 
         return res.status(200).json({
             success: true,
-            count: items.length,
-            data: items,
+            count: result.total,
+            data: result.items,
+            pagination: {
+                total: result.total,
+                page: result.page,
+                limit: result.limit,
+                totalPages: result.totalPages,
+            },
         });
     } catch (error) {
-        return handleItemError(res, error, "Unable to fetch items");
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
+        console.error("Unable to fetch items", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to fetch items",
+        });
     }
 };
+
 
 // GET /api/items/:id
 const getItemById = async (req, res) => {
