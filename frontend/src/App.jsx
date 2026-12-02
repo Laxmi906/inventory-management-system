@@ -14,6 +14,7 @@ import Dashboard from "./pages/Dashboard";
 import Categories from "./pages/Categories";
 import Items from "./pages/Items";
 import ItemDetails from "./pages/ItemDetails";
+import Locations from "./pages/Locations";
 
 import ManagementLayout from "./components/ManagementLayout";
 import "./styles/global.scss";
@@ -57,6 +58,7 @@ const AppRoutes = () => {
           path="/items"
           element={<Items />}
         />
+        <Route path="/locations" element={<Locations />} />
 
         <Route
           path="/items/:id"
@@ -73,6 +75,7 @@ const AppRoutes = () => {
           />
         }
       />
+      
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
